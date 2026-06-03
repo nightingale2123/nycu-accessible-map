@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>Untitled</title>
+    <link rel="stylesheet" href="./style.css">
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="utf-8">
+    <title>交大校園無障礙地圖 - 智能 AR 雲端連線導航版</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.1.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.1.0/mapbox-gl.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <script src="https://aframe.io/releases/1.3.0/aframe.min.js"></script>
+    <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar-nft.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+    <style>
+        body, html { 
+            margin: 0; padding: 0; width: 100%; height: 100%; 
+            overflow: hidden; font-family: sans-serif; background-color: #000;
+        }
+
+        #map { 
+            width: 100%; height: 100%; position: absolute;
+            top: 0; left: 0; z-index: 20; 
+            transition: opacity 0.3s ease, visibility 0.3s;
+        }
+        
+        .ar-mode #map { opacity: 0; visibility: hidden; pointer-events: none; } 
+
+        .a-canvas { 
+            width: 100% !important; height: 100% !important; 
+            min-width: 100% !important; min-height: 100% !important; 
+            position: absolute !important; top: 0 !important; left: 0 !important;
+            z-index: 1 !important; object-fit: cover !important;
+        }
+        video { 
+            width: 100% !important; height: 100% !important; 
+            min-width: 100% !important; min-height: 100% !important; 
+            object-fit: cover !important; position: absolute !important;
+            top: 0 !important; left: 0 !important; z-index: 0 !important; 
+            margin-left: 0 !important; margin-top: 0 !important;
+        }
+        
+        /* 導航與舒適度評分面板 */
+        .nav-panel {
+            position: absolute; top: 10px; left: 10px; right: 80px;
+            z-index: 999; background: rgba(255, 255, 255, 0.95);
+            padding: 12px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            font-size: 13px; color: #333; max-height: 45vh; overflow-y: auto;
+            transition: all 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        
+        /* 面板縮小/折疊時的樣式 */
+        .nav-panel.collapsed {
+            max-height: 38px;
+            overflow: hidden;
+            background: rgba(255, 255, 255, 0.85);
+            padding-bottom: 0;
+        }
+
+        .nav-header { 
+            font-weight: bold; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; color: #007bff; 
+        }
+        .nav-title-box { display: flex; align-items: center; gap: 5px; }
+        
+        /* 展開與折疊的按鈕 */
+        .toggle-panel-btn {
+            background: none; border: none; color: #007bff; font-size: 16px; cursor: pointer; padding: 2px 8px; transition: transform 0.3s;
+        }
+        .nav-panel.collapsed .toggle-panel-btn { transform: rotate(180deg); }
+
+        .route-option {
+            background: #f8f9fa; border: 2px solid #ddd; border-radius: 6px;
+            padding: 8px; margin-top: 6px; cursor: pointer; transition: all 0.2s;
+        }
+        .route-option.active { border-color: #007bff; background: #e6f2ff; font-weight: bold; }
+        .route-meta { font-size: 11px; color: #666; margin-top: 2px; }
+        .badge { display: inline-block; padding: 2px 5px; font-size: 10px; border-radius: 4px; color: white; margin-left: 4px; }
+        .badge.danger { background: #ff4d4d; }
+        .badge.warning { background: #ff9900; }
+        .badge.success { background: #28a745; }
+
+        .control-panel {
+            position: fixed; right: 15px; top: 50%; transform: translateY(-50%);
+            z-index: 9999; display: flex; flex-direction: column; gap: 15px;
+        }
+        .action-btn {
+            width: 55px; height: 55px; border-radius: 50%; border: none;
+            background-color: rgba(0, 123, 255, 0.95); color: white; font-size: 20px;
+            cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            display: flex; align-items: center; justify-content: center; transition: all 0.2s ease;
+        }
+        .action-btn:active { transform: scale(0.9); }
+        .action-btn.ar-toggle-btn { background-color: #e533ff; } 
+        .action-btn.secondary { background-color: rgba(40, 167, 69, 0.9); }
+
+        .legend {
+            position: absolute; bottom: 15px; right: 15px; z-index: 30;
+            background: rgba(255,255,255,0.95); padding: 8px 12px; border-radius: 8px;
+            font-size: 11px; color: #333; box-shadow: 0 2px 8px rgba(0,0,0,0.2); line-height: 1.4;
+            max-width: 180px;
+        }
+        .a-dialog-allow, .a-dialog-deny, .a-dialog-container { display: none !important; }
+        .legend-item { display: flex; align-items: center; margin-bottom: 3px; }
+        .legend-color { width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; display: inline-block; }
+
+        /* 左下角專屬無障礙坡道圖例樣式 */
+        .left-legend {
+            position: absolute; bottom: 35px; left: 15px; z-index: 9999;
+            background: rgba(255,255,255,0.95); padding: 8px 12px; border-radius: 8px;
+            font-size: 12px; font-weight: bold; color: #333; box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            pointer-events: auto;
+        }
+        
+        /* 雲端通報點位的自訂樣式 */
+        .cloud-marker {
+            width: 16px; height: 16px; background-color: #ff4d4d;
+            border-radius: 50%; border: 2px solid white; box-shadow: 0 0 5px rgba(0,0,0,0.5);
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body class="map-mode"> 
+    <div id="map">
+        <div class="legend" id="map-legend">
+            <strong>📍 路線區分 (外框)</strong><br>
+            <div class="legend-item"><span class="legend-color" style="border: 2px solid #e533ff; background:none;"></span> 路線 P (浩然步道)</div>
+            <div class="legend-item"><span class="legend-color" style="border: 2px solid #ffaa00; background:none;"></span> 路線 O (西側外環)</div>
+            <div class="legend-item"><span class="legend-color" style="border: 2px solid #3388ff; background:none;"></span> 路線 B (東側斜坡)</div>
+            <div class="legend-item"><span class="legend-color" style="border: 2px solid #28a745; background:none;"></span> 路線 G (綠色快捷)</div>
+            <hr style="margin: 4px 0; border: none; border-top: 1px solid #eee;">
+            <strong>⚠️ 坡度風險 (圓心)</strong><br>
+            <div class="legend-item"><span class="legend-color" style="background: #ff4d4d;"></span> 階梯 / 危險</div>
+            <div class="legend-item"><span class="legend-color" style="background: #ff9900;"></span> 陡坡 (&gt;8.33%)</div>
+            <div class="legend-item"><span class="legend-color" style="background: #ffff4d;"></span> 緩坡 / 安全</div>
+            <div class="legend-item"><span class="legend-color" style="background: #4dff4d;"></span> 平路 (0%)</div>
+        </div>
+    </div>
+
+    <div class="left-legend">
+        <div class="legend-item" style="margin: 0;">
+            <span class="legend-color" style="width: 8px; height: 8px; background: #4ea8de; border: 1.5px solid #fff; box-shadow: 0 0 2px rgba(0,0,0,0.4);"></span> 🛹 無障礙坡道
+        </div>
+    </div>
+
+    <div class="nav-panel" id="nav-interface">
+        <div class="nav-header">
+            <div class="nav-title-box">
+                <i class="fa-solid fa-location-arrow"></i> 
+                <span id="nav-panel-title">校園無障礙導航 (已縮小)</span>
+            </div>
+            <button class="toggle-panel-btn" onclick="togglePanel(event)" title="展開/縮小面板">
+                <i class="fa-solid fa-chevron-up"></i>
+            </button>
+        </div>
+        <div id="panel-content-body">
+            <div style="margin-bottom: 8px; color: #555;">
+                <strong>起點：</strong>工程二館 ➔ <strong>目的地：</strong>研三舍餐廳
+            </div>
+            <div style="font-size: 11px; font-weight: bold; color: #666; border-top: 1px dashed #ccc; padding-top: 6px;">請選擇推薦路線（依舒適度由高到低排序）：</div>
+            <div id="route-options-container"></div>
+        </div>
+    </div>
+
+    <a-scene embedded vr-mode-ui="enabled: false" arjs="sourceType: webcam; videoConstraints: { facingMode: 'environment' }; facingMode: environment; debugUIEnabled: false;">
+        <a-camera gps-camera rotation-reader></a-camera>
+        <a-entity id="ar-points-container"></a-entity>
+    </a-scene>
+
+    <div class="control-panel">
+        <button class="action-btn ar-toggle-btn" id="toggle-view-btn" onclick="toggleViewMode()" title="開啟 AR 鏡頭">
+            <i class="fa-solid fa-eye"></i>
+        </button>
+        <button class="action-btn secondary" onclick="location.reload()" title="重整系統">
+            <i class="fa-solid fa-rotate"></i>
+        </button>
+    </div>
+
+    <div id="report-box" style="position: absolute; top: 220px; left: 10px; z-index: 999; background: white; padding: 12px; border-radius: 8px; color: #333; box-shadow: 0 2px 10px rgba(0,0,0,0.3); display: none; width: 220px; font-size: 13px;">
+        <h4 style="margin: 0 0 8px 0; color: #ff4d4d; font-size: 14px;"><i class="fa-solid fa-triangle-exclamation"></i> 雲端即時通報</h4>
+        <p style="font-size: 11px; margin: 0 0 6px 0;">座標：<span id="coord-display" style="color: #666;"></span></p>
+        <select id="obstacle-type" style="width: 100%; margin: 5px 0 8px 0; padding: 5px; border-radius: 4px; border: 1px solid #ccc; font-size: 12px;">
+            <option value="施工圍籬">🚧 施工圍籬</option>
+            <option value="違停機車/車輛">🛵 違停機車/車輛</option>
+            <option value="路面凹陷/嚴重破損">⚠️ 路面凹陷破損</option>
+            <option value="電梯/鐵捲門故障">❌ 電梯/設施故障</option>
+        </select>
+        <div style="display: flex; gap: 8px;">
+            <button id="submit-report" style="flex: 1; background: #ff4d4d; color: white; border: none; padding: 6px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 12px;">提交雲端</button>
+            <button id="cancel-report" style="flex: 1; background: #999; color: white; border: none; padding: 6px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 12px;">取消</button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. FIREBASE 初始化設定
+        // ==========================================
+        const firebaseConfig = {
+            databaseURL: "https://nycu-accessible-map-default-rtdb.firebaseio.com/" 
+        };
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        window.activeCloudMarkers = {};
+        let selectedRouteId = 'G'; 
+        let currentReportLngLat = null;
+
+        // Mapbox Access Token
+        mapboxgl.accessToken = 'pk.eyJ1IjoieWViaSIsImEiOiJjbXA1Nm1ham8waDNxMnlvbGRqbWJsbm1qIn0.qvKsHBXuKLCKn7gPausIjg'; 
+        
+        const map = new mapboxgl.Map({
+            container: 'map', 
+            style: 'mapbox://styles/mapbox/streets-v12', 
+            center: [120.9975, 24.7865], 
+            zoom: 15.5 
+        });
+
+        map.addControl(new mapboxgl.NavigationControl(), 'top-right');
+        const geolocate = new mapboxgl.GeolocateControl({
+            positionOptions: { enableHighAccuracy: true },
+            trackUserLocation: true, 
+            showUserHeading: true    
+        });
+        map.addControl(geolocate, 'top-right');
+        map.on('load', () => { geolocate.trigger(); });
+
+        // ==========================================
+        // 2. 路線數據中文化與定義
+        // ==========================================
+        const routeP = [
+            { id: "起點(工程二館)", lng: 120.99743, lat: 24.78846, type: "起點", slope: 0, routeId: "P", name: "浩然步道" },
+            { id: "節點P01", lng: 120.99752, lat: 24.78847, type: "轉彎處", slope: 0, routeId: "P", name: "浩然步道" },
+            { id: "節點P02", lng: 120.9971,  lat: 24.78857, type: "陡斜坡", slope: 17.63, routeId: "P", name: "浩然步道" },
+            { id: "節點P03", lng: 120.99722, lat: 24.78835, type: "緩斜坡", slope: 6.99, routeId: "P", name: "浩然步道" },
+            { id: "節點P04", lng: 120.99728, lat: 24.78746, type: "轉彎處", slope: 0, routeId: "P", name: "浩然步道" },
+            { id: "節點P05", lng: 120.99706, lat: 24.7874,  type: "陡斜坡", slope: 8.75, routeId: "P", name: "浩然步道" },
+            { id: "節點P06", lng: 120.99704, lat: 24.78727, type: "緩斜坡", slope: 3.49, routeId: "P", name: "浩然步道" },
+            { id: "節點P07", lng: 120.99703, lat: 24.78657, type: "緩斜坡", slope: 6.99, routeId: "P", name: "浩然步道" },
+            { id: "節點P08", lng: 120.99706, lat: 24.78634, type: "緩斜坡", slope: 6.99, routeId: "P", name: "浩然步道" },
+            { id: "節點P09", lng: 120.99701, lat: 24.78597, type: "陡斜坡", slope: 8.75, routeId: "P", name: "浩然步道" },
+            { id: "節點P10", lng: 120.997,   lat: 24.78587, type: "連續階梯(危險)", slope: 0, routeId: "P", name: "浩然步道" },
+            { id: "節點P11", lng: 120.99702, lat: 24.78574, type: "連續階梯(危險)", slope: 0, routeId: "P", name: "浩然步道" },
+            { id: "節點P12", lng: 120.99697, lat: 24.78546, type: "陡斜坡", slope: 10.51, routeId: "P", name: "浩然步道" },
+            { id: "節點P13", lng: 120.99685, lat: 24.78538, type: "緩斜坡", slope: 6.99, routeId: "P", name: "浩然步道" },
+            { id: "節點P14", lng: 120.99672, lat: 24.78415, type: "陡斜坡", slope: 10.51, routeId: "P", name: "浩然步道" },
+            { id: "終點(研三舍)",   lng: 120.99671, lat: 24.78403, type: "終點/斜坡", slope: 10.51, routeId: "P", name: "浩然步道" }
+        ];
+        const routeO = [
+            { id: "起點(工程二館)", lng: 120.99756, lat: 24.78850, type: "起點", slope: 0, routeId: "O", name: "西側外環線" },
+            { id: "節點O1", lng: 120.99759, lat: 24.78853, type: "轉彎處", slope: 0, routeId: "O", name: "西側外環線" },
+            { id: "節點O2", lng: 120.99710, lat: 24.78853, type: "極陡斜坡", slope: 21.26, routeId: "O", name: "西側外環線" },
+            { id: "節點O3", lng: 120.99717, lat: 24.78829, type: "轉彎處", slope: 0, routeId: "O", name: "西側外環線" },
+            { id: "節點O4", lng: 120.99595, lat: 24.78837, type: "無障礙坡道", slope: 8.75, routeId: "O", name: "西側外環線" },
+            { id: "節點O5", lng: 120.99601, lat: 24.78831, type: "轉彎處", slope: 0, routeId: "O", name: "西側外環線" },
+            { id: "節點O7", lng: 120.99592, lat: 24.78830, type: "轉彎處", slope: 0, routeId: "O", name: "西側外環線" },
+            { id: "節點O8", lng: 120.99596, lat: 24.78787, type: "轉彎處", slope: 0, routeId: "O", name: "西側外環線" },
+            { id: "節點O10", lng: 120.99556, lat: 24.78788, type: "無障礙坡道", slope: 6.99, routeId: "O", name: "西側外環線" },
+            { id: "節點O11", lng: 120.99538, lat: 24.78764, type: "陡斜坡", slope: 12.28, routeId: "O", name: "西側外環線" },
+            { id: "節點O12", lng: 120.99540, lat: 24.78724, type: "路面不平整", slope: 0, routeId: "O", name: "西側外環線" },
+            { id: "節點O13", lng: 120.99536, lat: 24.78694, type: "極陡斜坡", slope: 23.09, routeId: "O", name: "西側外環線" },
+            { id: "節點O15", lng: 120.99538, lat: 24.78622, type: "極危險陡坡", slope: 34.43, routeId: "O", name: "西側外環線" },
+            { id: "節點O16", lng: 120.99535, lat: 24.78573, type: "陡斜坡", slope: 14.05, routeId: "O", name: "西側外環線" },
+            { id: "節點O17", lng: 120.99536, lat: 24.78567, type: "極陡斜坡", slope: 28.67, routeId: "O", name: "西側外環線" },
+            { id: "節點O18", lng: 120.99600, lat: 24.78448, type: "極陡斜坡", slope: 23.09, routeId: "O", name: "西側外環線" },
+            { id: "節點O19", lng: 120.99669, lat: 24.78405, type: "極陡斜坡", slope: 19.44, routeId: "O", name: "西側外環線" },
+            { id: "終點(研三舍)", lng: 120.99667, lat: 24.78396, type: "終點/平路", slope: 0, routeId: "O", name: "西側外環線" }
+        ];
+        const routeB = [
+            { id: "起點(工程二館)", lng: 120.99757, lat: 24.78866, type: "起點", slope: 0, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B1", lng: 120.99763, lat: 24.78848, type: "轉彎處", slope: 0, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B2", lng: 120.99808, lat: 24.78846, type: "轉彎處", slope: 0, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B3", lng: 120.99818, lat: 24.78801, type: "路面不平/斜坡", slope: 8.75, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B4", lng: 120.99818, lat: 24.78791, type: "緩斜坡", slope: 6.99, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B5", lng: 120.99810, lat: 24.78747, type: "路面不平整", slope: 0, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B7", lng: 120.99868, lat: 24.78706, type: "路面不平/陡坡", slope: 14.05, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B8", lng: 120.99873, lat: 24.78695, type: "路面不平/陡坡", slope: 15.84, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B9", lng: 120.99901, lat: 24.78594, type: "路面不平整", slope: 0, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B10", lng: 120.99900, lat: 24.78587, type: "極陡斜坡", slope: 19.44, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B11", lng: 121.00033, lat: 24.78484, type: "轉彎/陡斜坡", slope: 12.28, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B14", lng: 121.00007, lat: 24.78438, type: "路面不平/極陡", slope: 26.79, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B15", lng: 120.99951, lat: 24.78399, type: "緩斜坡", slope: 5.24, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B19", lng: 120.99785, lat: 24.78410, type: "路面不平/陡坡", slope: 12.28, routeId: "B", name: "東側斜坡線" },
+            { id: "節點B22", lng: 120.99678, lat: 24.78411, type: "轉彎處", slope: 0, routeId: "B", name: "東側斜坡線" },
+            { id: "終點(研三舍)", lng: 120.99671, lat: 24.78403, type: "終點/平路", slope: 0, routeId: "B", name: "東側斜坡線" }
+        ];
+        const routeG = [
+            { id: "起點(工程二館)", lng: 120.99769, lat: 24.78869, type: "起點", slope: 0, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G1", lng: 120.99767, lat: 24.78848, type: "轉彎微緩坡", slope: 3.49, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G2", lng: 120.99813, lat: 24.78850, type: "微幅平緩坡", slope: 1.75, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G4", lng: 120.99821, lat: 24.78753, type: "標準無障礙坡", slope: 8.75, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G5", lng: 120.99818, lat: 24.78669, type: "平緩坡", slope: 5.24, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G6", lng: 120.99825, lat: 24.78661, type: "標準無障礙坡", slope: 8.75, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G7", lng: 120.99797, lat: 24.78625, type: "標準無障礙坡", slope: 8.75, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G8", lng: 120.99799, lat: 24.78560, type: "平緩坡道", slope: 6.99, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G9", lng: 120.99794, lat: 24.78462, type: "標準無障礙坡", slope: 8.75, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "節點G11", lng: 120.99711, lat: 24.78413, type: "轉彎平緩坡", slope: 5.24, routeId: "G", name: "綠色快捷無障礙線" },
+            { id: "終點(研三舍)", lng: 120.99704, lat: 24.78390, type: "終點/安全抵達", slope: 12.28, routeId: "G", name: "綠色快捷無障礙線" }
+        ];
+
+        // 38 個無障礙坡道座標資料
+        const rampData = [
+            { id: "坡道 1", lat: 24.78662, lng: 120.99619 },
+            { id: "坡道 2", lat: 24.78962, lng: 120.99516 },
+            { id: "坡道 3", lat: 24.78683, lng: 120.99568 },
+            { id: "坡道 4", lat: 24.78616, lng: 120.99978 },
+            { id: "坡道 5", lat: 24.78390, lng: 120.99722 },
+            { id: "坡道 6", lat: 24.78812, lng: 120.99773 },
+            { id: "坡道 7", lat: 24.78744, lng: 121.00060 },
+            { id: "坡道 8", lat: 24.78780, lng: 120.99717 },
+            { id: "坡道 9", lat: 24.78806, lng: 120.99843 },
+            { id: "坡道 10", lat: 24.78843, lng: 120.99836 },
+            { id: "坡道 11", lat: 24.78959, lng: 120.99610 },
+            { id: "坡道 12", lat: 24.79021, lng: 120.99651 },
+            { id: "坡道 13", lat: 24.79025, lng: 120.99594 },
+            { id: "坡道 14", lat: 24.78795, lng: 120.99554 },
+            { id: "坡道 15", lat: 24.78788, lng: 120.99627 },
+            { id: "坡道 16", lat: 24.78723, lng: 120.99599 },
+            { id: "坡道 17", lat: 24.78569, lng: 120.99568 },
+            { id: "坡道 18", lat: 24.78618, lng: 120.99585 },
+            { id: "坡道 19", lat: 24.78652, lng: 120.99864 },
+            { id: "坡道 20", lat: 24.78670, lng: 120.99815 },
+            { id: "坡道 21", lat: 24.78645, lng: 121.00162 },
+            { id: "坡道 22", lat: 24.78431, lng: 120.99740 },
+            { id: "坡道 23", lat: 24.78449, lng: 120.99539 },
+            { id: "坡道 24", lat: 24.78385, lng: 120.99638 },
+            { id: "坡道 25", lat: 24.78571, lng: 120.99753 },
+            { id: "坡道 26", lat: 24.78925, lng: 120.99645 },
+            { id: "坡道 27", lat: 24.78680, lng: 120.99660 },
+            { id: "坡道 28", lat: 24.78706, lng: 120.99652 },
+            { id: "坡道 29", lat: 24.78729, lng: 120.99657 },
+            { id: "坡道 30", lat: 24.78429, lng: 120.99572 },
+            { id: "坡道 31", lat: 24.78968, lng: 120.99746 },
+            { id: "坡道 32", lat: 24.78887, lng: 120.99591 },
+            { id: "坡道 33", lat: 24.78936, lng: 120.99805 },
+            { id: "坡道 34", lat: 24.78523, lng: 120.99850 },
+            { id: "坡道 35", lat: 24.79008, lng: 120.99723 },
+            { id: "坡道 36", lat: 24.78975, lng: 120.99705 },
+            { id: "坡道 37", lat: 24.78674, lng: 120.99709 },
+            { id: "坡道 38", lat: 24.78698, lng: 120.99751 }
+        ];
+
+        const allRoutes = { 'P': routeP, 'O': routeO, 'B': routeB, 'G': routeG };
+        const rawData = [...routeP, ...routeO, ...routeB, ...routeG];
+
+        // ==========================================
+        // 3. 舒適度評分演算與動態 UI 渲染
+        // ==========================================
+        const routeEvaluations = [
+            { id: 'G', name: '路線 G (綠色快捷無障礙線)', desc: '最推薦。全程無階梯且路面平整；仍有少數陡坡須注意。' },
+            { id: 'P', name: '路線 P (浩然步道)',  desc: '不推薦輪椅通行。路徑包含無法迴避的階梯區域。' },
+            { id: 'B', name: '路線 B (東側斜坡線)', desc: '推行極度吃力。沿線路面不平整，且含有多段坡度 15% 以上之陡坡。' },
+            { id: 'O', name: '路線 O (西側外環線)', desc: '高度危險路段。局部縱坡坡度高達 34.4%，極易發生輪椅傾倒或下滑失控風險。' }
+        ];
+
+        function renderRouteOptions() {
+            const container = document.getElementById('route-options-container');
+            container.innerHTML = '';
+            const sorted = [...routeEvaluations].sort((a, b) => b.score - a.score);
+            
+            sorted.forEach(route => {
+                const isActive = route.id === selectedRouteId ? 'active' : '';
+                const html = `
+                    <div class="route-option ${isActive}" onclick="selectRoute('${route.id}')">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span><strong>${route.name}</strong></span>
+                        <div class="route-meta">${route.desc}</div>
+                    </div>
+                `;
+                container.innerHTML += html;
+            });
+
+            const currentSelected = routeEvaluations.find(r => r.id === selectedRouteId);
+            document.getElementById('nav-panel-title').innerText = `導航中: ${currentSelected.name.split(' (')[0]}`;
+        }
+
+        // ==========================================
+        // 全域功能函式 (修復截斷與未定義錯誤)
+        // ==========================================
+        function selectRoute(routeId) {
+            selectedRouteId = routeId;
+            renderRouteOptions();
+            updateMapLayers();
+            injectArPoints(); 
+
+            const panel = document.getElementById('nav-interface');
+            if (!panel.classList.contains('collapsed')) {
+                panel.classList.add('collapsed');
+                const icon = panel.querySelector('.toggle-panel-btn i');
+                icon.className = "fa-solid fa-chevron-down";
+            }
+        }
+
+        function togglePanel(event) {
+            if (event) event.stopPropagation();
+            const panel = document.getElementById('nav-interface');
+            const icon = panel.querySelector('.toggle-panel-btn i');
+            
+            if (panel.classList.contains('collapsed')) {
+                panel.classList.remove('collapsed');
+                icon.className = "fa-solid fa-chevron-up";
+            } else {
+                panel.classList.add('collapsed');
+                icon.className = "fa-solid fa-chevron-down";
+            }
+        }
+
+        function updateMapLayers() {
+            if (!map.getLayer('highlight-line-layer')) return;
+            map.setPaintProperty('highlight-line-layer', 'line-width', ['case', ['==', ['get', 'route'], selectedRouteId], 6, 1.5]);
+            map.setPaintProperty('highlight-line-layer', 'line-opacity', ['case', ['==', ['get', 'route'], selectedRouteId], 1.0, 0.2]);
+            
+            map.setPaintProperty('nodes-layer', 'circle-radius', ['case', ['==', ['get', 'routeId'], selectedRouteId], 8, 4]);
+            map.setPaintProperty('nodes-layer', 'circle-opacity', ['case', ['==', ['get', 'routeId'], selectedRouteId], 1.0, 0.25]);
+            map.setPaintProperty('nodes-layer', 'circle-stroke-opacity', ['case', ['==', ['get', 'routeId'], selectedRouteId], 1.0, 0.25]);
+            map.setPaintProperty('nodes-layer', 'circle-stroke-width', ['case', ['==', ['get', 'routeId'], selectedRouteId], 3, 1]);
+        }
+
+        function toggleViewMode() {
+            const body = document.body;
+            const btn = document.getElementById('toggle-view-btn');
+            body.classList.toggle('ar-mode');
+            
+            if (body.classList.contains('ar-mode')) {
+                btn.innerHTML = '<i class="fa-solid fa-map"></i>';
+                btn.title = "返回地圖";
+            } else {
+                btn.innerHTML = '<i class="fa-solid fa-eye"></i>';
+                btn.title = "開啟 AR 鏡頭";
+            }
+        }
+
+        function injectArPoints() {
+            const container = document.getElementById('ar-points-container');
+            if(!container) return;
+            container.innerHTML = '';
+            const currentRoute = allRoutes[selectedRouteId];
+            if(currentRoute) {
+                currentRoute.forEach(pt => {
+                    const el = document.createElement('a-entity');
+                    el.setAttribute('gps-entity-place', `latitude: ${pt.lat}; longitude: ${pt.lng}`);
+                    el.setAttribute('geometry', 'primitive: sphere; radius: 2');
+                    el.setAttribute('material', 'color: red'); 
+                    container.appendChild(el);
+                });
+            }
+        }
+
+        function clearAllCloudMarkers() {
+            for (let key in window.activeCloudMarkers) {
+                window.activeCloudMarkers[key].remove();
+            }
+            window.activeCloudMarkers = {};
+        }
+
+        // ==========================================
+        // 4. MAPBOX 圖層高亮與動態切換
+        // ==========================================
+        map.on('load', () => {
+            renderRouteOptions();
+
+            document.getElementById('nav-interface').classList.add('collapsed');
+            document.querySelector('.toggle-panel-btn i').className = "fa-solid fa-chevron-down";
+
+            const featuresLine = [
+                { 'type': 'Feature', 'properties': { 'route': 'P' }, 'geometry': { 'type': 'LineString', 'coordinates': routeP.map(i => [i.lng, i.lat]) } },
+                { 'type': 'Feature', 'properties': { 'route': 'O' }, 'geometry': { 'type': 'LineString', 'coordinates': routeO.map(i => [i.lng, i.lat]) } },
+                { 'type': 'Feature', 'properties': { 'route': 'B' }, 'geometry': { 'type': 'LineString', 'coordinates': routeB.map(i => [i.lng, i.lat]) } },
+                { 'type': 'Feature', 'properties': { 'route': 'G' }, 'geometry': { 'type': 'LineString', 'coordinates': routeG.map(i => [i.lng, i.lat]) } }
+            ];
+            map.addSource('base-line-source', { 'type': 'geojson', 'data': { 'type': 'FeatureCollection', 'features': featuresLine } });
+            
+            map.addLayer({ 'id': 'base-line-layer', 'type': 'line', 'source': 'base-line-source', 'paint': { 'line-color': '#ccc', 'line-width': 2, 'line-dasharray': [2, 2] } });
+
+            map.addLayer({
+                'id': 'highlight-line-layer', 'type': 'line', 'source': 'base-line-source',
+                'paint': {
+                    'line-color': ['case', 
+                        ['==', ['get', 'route'], 'P'], '#e533ff', 
+                        ['==', ['get', 'route'], 'O'], '#ffaa00', 
+                        ['==', ['get', 'route'], 'B'], '#3388ff', 
+                        '#28a745'
+                    ],
+                    'line-width': 6,
+                    'line-opacity': 1.0
+                }
+            });
+
+            const featuresPoints = rawData.map(item => ({
+                'type': 'Feature', 'geometry': { 'type': 'Point', 'coordinates': [item.lng, item.lat] },
+                'properties': { 'id': item.id, 'type': item.type, 'slope': item.slope, 'routeId': item.routeId }
+            }));
+            map.addSource('nodes-source', { 'type': 'geojson', 'data': { 'type': 'FeatureCollection', 'features': featuresPoints } });
+            
+            map.addLayer({
+                'id': 'nodes-layer', 'type': 'circle', 'source': 'nodes-source',
+                'paint': {
+                    'circle-radius': 8,
+                    'circle-color': ['case', ['==', ['get', 'type'], '連續階梯(危險)'], '#ff4d4d', ['>', ['get', 'slope'], 8.33], '#ff9900', ['>', ['get', 'slope'], 0], '#ffff4d', '#4dff4d'],
+                    'circle-stroke-width': 3,
+                    'circle-stroke-color': ['case', 
+                        ['==', ['get', 'routeId'], 'P'], '#e533ff', 
+                        ['==', ['get', 'routeId'], 'O'], '#ffaa00', 
+                        ['==', ['get', 'routeId'], 'B'], '#3388ff', 
+                        '#28a745'
+                    ],
+                    'circle-opacity': 1.0,
+                    'circle-stroke-opacity': 1.0
+                }
+            });
+
+            // 加入 38 個無障礙坡道的資料源與圖層
+            map.addSource('ramp-source', {
+                'type': 'geojson',
+                'data': { 'type': 'FeatureCollection', 'features': rampData.map(item => ({
+                    'type': 'Feature', 'geometry': { 'type': 'Point', 'coordinates': [item.lng, item.lat] },
+                    'properties': { 'id': item.id, 'type': '無障礙坡道' }
+                })) }
+            });
+
+            map.addLayer({
+                'id': 'ramp-layer', 
+                'type': 'circle', 
+                'source': 'ramp-source',
+                'paint': {
+                    'circle-radius': 4,
+                    'circle-color': '#4ea8de', 
+                    'circle-stroke-width': 1.5,
+                    'circle-stroke-color': '#ffffff' 
+                }
+            });
+
+            updateMapLayers();
+            injectArPoints();
+
+            // 點擊圓點彈窗 (原本的節點)
+            map.on('click', 'nodes-layer', (e) => {
+                const coordinates = e.features[0].geometry.coordinates.slice();
+                const props = e.features[0].properties;
+                if(props.routeId !== selectedRouteId) return; 
+                const rColor = props.routeId === 'P' ? '#e533ff' : props.routeId === 'O' ? '#ffaa00' : props.routeId === 'B' ? '#3388ff' : '#28a745';
+                const popupContent = `<div style="padding: 3px; color:#333; font-size:12px;"><h4 style="margin: 0 0 4px 0; font-size: 13px;"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${rColor};"></span> ${props.id}</h4><b>現地狀況：</b>${props.type}<br><b>實測坡度：</b>${props.slope}%</div>`;
+                new mapboxgl.Popup().setLngLat(coordinates).setHTML(popupContent).addTo(map);
+            });
+
+            // 點擊無障礙坡道彈出視窗
+         // 👇 修改後：點擊無障礙坡道彈出視窗 (已移除編號)
+            map.on('click', 'ramp-layer', (e) => {
+                const props = e.features[0].properties;
+                new mapboxgl.Popup().setLngLat(e.features[0].geometry.coordinates.slice()).setHTML(`
+                    <div style="font-family: sans-serif; padding: 4px 2px; color:#333;">
+                        <p style="margin: 0; font-size:13px; font-weight:bold;">📍 設施：${props.type}</p>
+                    </div>
+                `).addTo(map);
+            });
+
+            // 游標互動
+            const interactiveLayers = ['nodes-layer', 'ramp-layer'];
+            interactiveLayers.forEach(layer => {
+                map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
+                map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
+            });
+
+            // ==========================================
+            // 5. 雲端通報相關功能修復
+            // ==========================================
+            
+            // 地圖長按/右鍵喚起通報表單
+            map.on('contextmenu', (e) => {
+                currentReportLngLat = e.lngLat;
+                document.getElementById('coord-display').innerText = `${e.lngLat.lng.toFixed(5)}, ${e.lngLat.lat.toFixed(5)}`;
+                document.getElementById('report-box').style.display = 'block';
+            });
+
+            // 送出通報
+            document.getElementById('submit-report').onclick = () => {
+                if(!currentReportLngLat) return;
+                const type = document.getElementById('obstacle-type').value;
+                database.ref('cloudReports').push({
+                    lat: currentReportLngLat.lat,
+                    lng: currentReportLngLat.lng,
+                    type: type,
+                    timestamp: Date.now()
+                });
+                document.getElementById('report-box').style.display = 'none';
+                alert('通報已送出至雲端！');
+            };
+
+            // 取消通報
+            document.getElementById('cancel-report').onclick = () => {
+                document.getElementById('report-box').style.display = 'none';
+            };
+
+            // FIREBASE 雲端即時監聽器 (修復截斷部分)
+            database.ref('cloudReports').on('value', (snapshot) => {
+                clearAllCloudMarkers(); 
+                const data = snapshot.val();
+                if (data) {
+                    Object.keys(data).forEach((key) => {
+                        const report = data[key];
+                        
+                        // 建立自訂的紅色警告標記
+                        const el = document.createElement('div');
+                        el.className = 'cloud-marker';
+                        
+                        // 建立彈出視窗
+                        const popup = new mapboxgl.Popup({ offset: 15 }).setHTML(`
+                            <div style="font-size:12px; color:#333;">
+                                <strong style="color:#ff4d4d;">⚠️ 障礙通報</strong><br>
+                                類型：${report.type}
+                            </div>
+                        `);
+                        
+                        // 加到地圖上
+                        const marker = new mapboxgl.Marker(el)
+                            .setLngLat([report.lng, report.lat])
+                            .setPopup(popup)
+                            .addTo(map);
+                            
+                        window.activeCloudMarkers[key] = marker;
+                    });
+                }
+            });
+
+        }); // map.on('load') 結束括號
+    </script>
+</body>
+</html>
+    <script  src="./script.js"></script>
+
+  </body>
+  
+</html>
